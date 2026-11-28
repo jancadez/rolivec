@@ -1,5 +1,9 @@
 mod ppm;
-use rolivec::{BarycentricShader, Color, Framebuffer, Mat4, Mesh, Vec3};
+use rolivec::color::Color;
+use rolivec::framebuffer::Framebuffer;
+use rolivec::math::{Mat4, Vec3};
+use rolivec::mesh::Mesh;
+use rolivec::shade::BarycentricShader;
 
 use std::f32::{self};
 use std::io::Result;

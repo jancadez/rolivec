@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{BufWriter, Result, Write};
 use std::path::PathBuf;
 
-use rolivec::Framebuffer;
+use rolivec::framebuffer::Framebuffer;
 
 const DEFAULT_PATH: &str = "output";
 
