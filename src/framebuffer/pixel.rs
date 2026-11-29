@@ -24,30 +24,12 @@ impl Framebuffer {
     }
 
     pub fn draw_range(&mut self, a: IVec2, b: IVec2, color: Color, alpha: u8) {
-        let Some(start) = self.map_idx(a) else {
-            return;
-        };
+        debug_assert_eq!(a.y, b.y, "draw_range expects a horizontal span");
 
-        let Some(end) = self.map_idx(b) else {
-            return;
-        };
+        let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
 
-        let pixels = self.pixels_mut();
-        for i in start..=end {
-            pixels[i] = pixels[i].blend(color, alpha);
+        for x in x0.max(0)..=x1.min(self.width as i32 - 1) {
+            self.draw_pixel(IVec2::new(x, a.y), color, alpha);
         }
-    }
-
-    pub fn set_range(&mut self, a: IVec2, b: IVec2, color: Color) {
-        let Some(start) = self.map_idx(a) else {
-            return;
-        };
-
-        let Some(end) = self.map_idx(b) else {
-            return;
-        };
-
-        let pixels = self.pixels_mut();
-        pixels[start..=end].fill(color);
     }
 }

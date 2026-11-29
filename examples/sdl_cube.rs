@@ -123,7 +123,7 @@ fn main() {
 
         texture
             .with_lock(None, |buf: &mut [u8], pitch: usize| {
-                fb.rgbx32_into(buf, Some(pitch));
+                fb.rgbx32_into(buf, pitch);
             })
             .unwrap();
 

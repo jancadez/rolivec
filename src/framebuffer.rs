@@ -24,8 +24,10 @@ pub enum RenderingMode {
 #[derive(Debug)]
 pub struct Framebuffer {
     width: usize,
-    height: usize,
+    tile_x: usize,
     inv_width: f32,
+    height: usize,
+    tile_y: usize,
     inv_height: f32,
     pixels: Box<[Color]>,
     z_buffer: Box<[f32]>,
@@ -53,12 +55,11 @@ impl Framebuffer {
         &self.pixels
     }
 
-    pub(crate) fn pixels_mut(&mut self) -> &mut [Color] {
-        &mut self.pixels
-    }
-
     pub fn new(width: usize, height: usize) -> Self {
-        let pixels = width.checked_mul(height).expect("Framebuffer too large");
+        let x = width.next_multiple_of(Framebuffer::TILE_SIZE);
+        let y = height.next_multiple_of(Framebuffer::TILE_SIZE);
+
+        let pixels = x.checked_mul(y).expect("Framebuffer too large");
 
         if pixels == 0 {
             panic!("Framebuffer width and height can't be 0");
@@ -69,8 +70,10 @@ impl Framebuffer {
 
         Self {
             width,
-            height,
+            tile_x: x >> Framebuffer::TILE_SHIFT,
             inv_width: 1.0 / denom_x,
+            height,
+            tile_y: y >> Framebuffer::TILE_SHIFT,
             inv_height: 1.0 / denom_y,
             pixels: vec![Color::rgb(0, 0, 0); pixels].into_boxed_slice(),
             z_buffer: vec![f32::MAX; pixels].into_boxed_slice(),
@@ -94,7 +97,16 @@ impl Framebuffer {
     pub(crate) fn map_idx(&self, p: IVec2) -> Option<usize> {
         let inside_x = (0..self.width as i32).contains(&p.x);
         let inside_y = (0..self.height as i32).contains(&p.y);
-        (inside_x && inside_y).then(|| p.y as usize * self.width + p.x as usize)
+
+        let t = Framebuffer::TILE_SIZE;
+        let m = Framebuffer::TILE_MASK;
+
+        (inside_x && inside_y).then(|| {
+            (p.x as usize & m)
+                + (p.y as usize & m) * t
+                + (p.x as usize & !m) * t
+                + (p.y as usize & !m) * t * self.tile_x
+        })
     }
 
     pub(crate) fn screen(&self, p: Vec2) -> IVec2 {
