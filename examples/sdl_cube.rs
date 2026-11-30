@@ -1,38 +1,31 @@
+//! A spinning cube above a floor, with a free camera.
+//!
+//! WASD, Space and left Shift move, and the mouse looks around after clicking
+//! the window. Escape releases the mouse and M toggles wireframe.
+//!
+//! Q quits.
+
 use rolivec::camera::Camera;
 use rolivec::color::Color;
 use rolivec::framebuffer::{Framebuffer, RenderingMode};
 use rolivec::math::{Mat4, Vec3, Vec4};
 use rolivec::mesh::Mesh;
 use rolivec::shade::{Fragment, Mvp, Shader};
-
-use sdl3::keyboard::{KeyboardState, Keycode};
+use sdl3::event::Event;
+use sdl3::keyboard::{KeyboardState, Keycode, Scancode};
 use sdl3::pixels::PixelFormat;
-use sdl3::{event::Event, keyboard::Scancode};
 use std::time::{Duration, Instant};
 
 const WIDTH: usize = 1600;
 const HEIGHT: usize = 900;
+/// How often the frame rate is printed.
+const REPORT_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Radians per pixel of mouse movement.
+const SENSITIVITY: f32 = 0.0015;
+const MAX_PITCH: f32 = 88_f32.to_radians();
 
 fn main() {
-    let sdl_context = sdl3::init().unwrap();
-    let video_subsystem = sdl_context.video().unwrap();
-
-    let window = video_subsystem
-        .window("rolivec demo", WIDTH as u32, HEIGHT as u32)
-        .position_centered()
-        .build()
-        .unwrap();
-
-    let mut canvas = window.into_canvas();
-    let mut event_pump = sdl_context.event_pump().unwrap();
-    let mut i = 0;
-
-    let texture_creator = canvas.texture_creator();
-    let mut texture = texture_creator
-        .create_texture_streaming(PixelFormat::RGBX32, WIDTH as u32, HEIGHT as u32)
-        .unwrap();
-
-    let mut fb = Framebuffer::new(WIDTH, HEIGHT);
     let cube = cube();
     let floor = floor();
 
@@ -51,18 +44,35 @@ fn main() {
     let mut floor_shader = FloorShader::new(Mat4::identity(), camera.view_proj());
 
     const D_RAD: f32 = std::f32::consts::PI / 2.0;
-    let mut dt = 0.0;
     let mut deg = 0.0;
 
-    let mut last_time = Instant::now();
-    let mut frame_count: usize = 0;
+    let sdl_context = sdl3::init().unwrap();
+    let video_subsystem = sdl_context.video().unwrap();
 
-    const SENS: f32 = 0.0015;
+    let window = video_subsystem
+        .window("rolivec: sdl_cube", WIDTH as u32, HEIGHT as u32)
+        .position_centered()
+        .build()
+        .unwrap();
+
+    let mut canvas = window.into_canvas();
+    let mut event_pump = sdl_context.event_pump().unwrap();
+    let mouse = sdl_context.mouse();
+
+    let texture_creator = canvas.texture_creator();
+    let mut texture = texture_creator
+        .create_texture_streaming(PixelFormat::RGBX32, WIDTH as u32, HEIGHT as u32)
+        .unwrap();
+
+    let mut fb = Framebuffer::new(WIDTH, HEIGHT);
+    let mut dt = 0.0;
+    let mut frame_count = 0;
+    let mut last_report = Instant::now();
 
     'running: loop {
-        let start = Instant::now();
+        let frame_start = Instant::now();
+        let mut motion = (0.0, 0.0);
 
-        i = (i + 1) % 255;
         for event in event_pump.poll_iter() {
             match event {
                 Event::Quit { .. }
@@ -71,43 +81,33 @@ fn main() {
                     ..
                 } => break 'running,
                 Event::KeyDown {
-                    keycode: Some(Keycode::Escape),
+                    keycode: Some(key),
+                    repeat: false,
                     ..
-                } => sdl_context
-                    .mouse()
-                    .set_relative_mouse_mode(canvas.window(), false),
-                Event::KeyDown {
-                    keycode: Some(Keycode::M),
-                    ..
-                } => fb.set_mode(if fb.mode() == RenderingMode::Normal {
-                    RenderingMode::Wireframe
-                } else {
-                    RenderingMode::Normal
-                }),
-                Event::MouseButtonDown { .. } => sdl_context
-                    .mouse()
-                    .set_relative_mouse_mode(canvas.window(), true),
+                } => match key {
+                    Keycode::Escape => mouse.set_relative_mouse_mode(canvas.window(), false),
+                    Keycode::M => fb.set_mode(match fb.mode() {
+                        RenderingMode::Normal => RenderingMode::Wireframe,
+                        RenderingMode::Wireframe => RenderingMode::Normal,
+                    }),
+                    _ => {}
+                },
+                Event::MouseButtonDown { .. } => {
+                    mouse.set_relative_mouse_mode(canvas.window(), true)
+                }
                 Event::MouseMotion { xrel, yrel, .. }
-                    if sdl_context.mouse().relative_mouse_mode(canvas.window()) =>
+                    if mouse.relative_mouse_mode(canvas.window()) =>
                 {
-                    camera.set_yaw(camera.yaw() + xrel * SENS);
-                    camera.set_pitch(
-                        (camera.pitch() + yrel * SENS)
-                            .clamp(-88_f32.to_radians(), 88_f32.to_radians()),
-                    );
+                    motion.0 += xrel;
+                    motion.1 += yrel;
                 }
                 _ => {}
             }
         }
 
-        let keys = event_pump.keyboard_state();
-        let mov_speed = 5.0 * dt;
+        let movement = movement(&event_pump.keyboard_state());
 
-        let v = move_camera(&keys);
-        camera.move_right(v.x * mov_speed);
-        camera.move_up(v.y * mov_speed);
-        camera.move_forward(v.z * mov_speed);
-
+        fly(&mut camera, movement, motion, 5.0 * dt);
         deg += dt * D_RAD;
 
         fb.clear_all(Color::BLACK);
@@ -131,48 +131,16 @@ fn main() {
         canvas.copy(&texture, None, None).unwrap();
         canvas.present();
 
-        let elapsed = last_time.elapsed();
-        if elapsed >= Duration::from_millis(500) {
-            let fps = frame_count as f32 / elapsed.as_secs_f32();
-            println!("{:.2}", fps);
-
+        frame_count += 1;
+        let elapsed = last_report.elapsed();
+        if elapsed >= REPORT_INTERVAL {
+            println!("{:.1} fps", frame_count as f32 / elapsed.as_secs_f32());
             frame_count = 0;
-            last_time = Instant::now();
+            last_report = Instant::now();
         }
 
-        frame_count += 1;
-        dt = start.elapsed().as_secs_f32();
+        dt = frame_start.elapsed().as_secs_f32();
     }
-}
-
-fn move_camera(keys: &KeyboardState) -> Vec3 {
-    let mut v = Vec3::zero();
-
-    if keys.is_scancode_pressed(Scancode::W) {
-        v += Vec3::z();
-    }
-    if keys.is_scancode_pressed(Scancode::S) {
-        v -= Vec3::z();
-    }
-    if keys.is_scancode_pressed(Scancode::D) {
-        v += Vec3::x();
-    }
-    if keys.is_scancode_pressed(Scancode::A) {
-        v -= Vec3::x();
-    }
-
-    if v.length() != 0.0 {
-        v = v.normalize();
-    }
-
-    if keys.is_scancode_pressed(Scancode::Space) {
-        v += Vec3::y();
-    }
-    if keys.is_scancode_pressed(Scancode::LShift) {
-        v -= Vec3::y();
-    }
-
-    v
 }
 
 fn floor() -> Mesh<(Vec3, Vec3)> {
@@ -213,6 +181,36 @@ impl Shader for FloorShader {
     }
 }
 
+pub struct CubeShader {
+    pub mvp: Mvp,
+}
+
+impl CubeShader {
+    pub fn new(model: Mat4, view_proj: Mat4) -> Self {
+        Self {
+            mvp: Mvp::new(model, view_proj),
+        }
+    }
+}
+
+impl Shader for CubeShader {
+    type Vertex = Vec3;
+    type Varying = Vec3;
+
+    fn vertex(&self, v: &Self::Vertex) -> (Vec4, Self::Varying) {
+        let x = (v.x + 1.0) / 2.0;
+        let y = (v.y + 1.0) / 2.0;
+        let z = (v.z + 1.0) / 2.0;
+        (self.mvp.clip(v), Vec3::new(x, y, z))
+    }
+
+    fn fragment(&self, v: Self::Varying, _frag: Fragment) -> Option<Color> {
+        Some(Color::vec3(v))
+    }
+}
+
+/// A cube from -1 to 1 on every axis, with outward faces that survive the
+/// default backface culling.
 fn cube() -> Mesh<Vec3> {
     Mesh::new(
         vec![
@@ -243,30 +241,35 @@ fn cube() -> Mesh<Vec3> {
     .unwrap()
 }
 
-pub struct CubeShader {
-    pub mvp: Mvp,
+/// The direction the camera is being moved in: right in x, up in y and forward
+/// in z.
+fn movement(keys: &KeyboardState) -> Vec3 {
+    let axis = |positive, negative| {
+        keys.is_scancode_pressed(positive) as i32 as f32
+            - keys.is_scancode_pressed(negative) as i32 as f32
+    };
+
+    let mut v = Vec3::new(
+        axis(Scancode::D, Scancode::A),
+        0.0,
+        axis(Scancode::W, Scancode::S),
+    );
+
+    if v.length() != 0.0 {
+        v = v.normalize();
+    }
+
+    v.y = axis(Scancode::Space, Scancode::LShift);
+    v
 }
 
-impl CubeShader {
-    pub fn new(model: Mat4, view_proj: Mat4) -> Self {
-        Self {
-            mvp: Mvp::new(model, view_proj),
-        }
-    }
-}
+/// Turns the camera by the mouse movement and moves it.
+fn fly(camera: &mut Camera, movement: Vec3, motion: (f32, f32), distance: f32) {
+    let (dx, dy) = motion;
+    camera.set_yaw(camera.yaw() + dx * SENSITIVITY);
+    camera.set_pitch((camera.pitch() + dy * SENSITIVITY).clamp(-MAX_PITCH, MAX_PITCH));
 
-impl Shader for CubeShader {
-    type Vertex = Vec3;
-    type Varying = Vec3;
-
-    fn vertex(&self, v: &Self::Vertex) -> (Vec4, Self::Varying) {
-        let x = (v.x + 1.0) / 2.0;
-        let y = (v.y + 1.0) / 2.0;
-        let z = (v.z + 1.0) / 2.0;
-        (self.mvp.clip(v), Vec3::new(x, y, z))
-    }
-
-    fn fragment(&self, v: Self::Varying, _frag: Fragment) -> Option<Color> {
-        Some(Color::vec3(v))
-    }
+    camera.move_right(movement.x * distance);
+    camera.move_up(movement.y * distance);
+    camera.move_forward(movement.z * distance);
 }

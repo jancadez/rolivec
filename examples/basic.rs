@@ -2,13 +2,15 @@ use rolivec::color::Color;
 use rolivec::framebuffer::Framebuffer;
 use rolivec::math::{Mat4, Vec2, Vec3};
 use rolivec::shade::BarycentricShader;
-use std::io::Result;
+use std::fs::{self, File};
+use std::io::{BufWriter, Result, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-mod ppm;
+const OUTPUT_DIR: &str = "output";
 
 fn main() -> Result<()> {
-    ppm::reset()?;
+    reset_output()?;
 
     let mut fb = Framebuffer::new(800, 600);
 
@@ -39,11 +41,38 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+/// Writes the framebuffer to the next numbered PPM file.
 fn write(fb: &Framebuffer) -> Result<()> {
-    ppm::write(fb, &format!("frame{:03}.ppm", next_frame()))
+    let path = Path::new(OUTPUT_DIR).join(format!("frame{:03}.ppm", next_frame()));
+    let mut writer = BufWriter::new(File::create(path)?);
+
+    write!(writer, "P6\n{} {}\n255\n", fb.width(), fb.height())?;
+    let pitch = fb.width() * 3;
+    let mut rgb = vec![0; pitch * fb.height()];
+    fb.rgb24_into(&mut rgb, pitch);
+    writer.write_all(&rgb)?;
+
+    writer.flush()
 }
 
 fn next_frame() -> usize {
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     COUNTER.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// Creates the output directory, or deletes everything in it.
+fn reset_output() -> Result<()> {
+    fs::create_dir_all(OUTPUT_DIR)?;
+
+    for entry in fs::read_dir(OUTPUT_DIR)? {
+        let path = entry?.path();
+
+        if path.is_dir() {
+            fs::remove_dir_all(path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
+    }
+
+    Ok(())
 }
