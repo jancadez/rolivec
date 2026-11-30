@@ -1,8 +1,27 @@
 use crate::color::Color;
 use crate::framebuffer::Framebuffer;
+use crate::math::IVec2;
 
 impl Framebuffer {
+    pub fn rgb24_into(&self, buf: &mut [u8], pitch: usize) {
+        let row_len = self.width * 3;
+        assert!(pitch >= row_len, "pitch is smaller than a row");
+
+        for y in 0..self.height {
+            let row = &mut buf[y * pitch..][..row_len];
+
+            for (x, out) in row.chunks_exact_mut(3).enumerate() {
+                let p = IVec2::new(x as i32, y as i32);
+                let color = self.pixels[self.map_idx(p).expect("pixel in bounds")];
+                out.copy_from_slice(&[color.r, color.g, color.b]);
+            }
+        }
+    }
+
     pub fn rgbx32_into(&self, buf: &mut [u8], pitch: usize) {
+        let row_len = self.width * 4;
+        assert!(pitch >= row_len, "pitch is smaller than a row");
+
         let t = Framebuffer::TILE_SIZE;
         let color_sz = size_of::<Color>();
         let mut tstart: usize = 0;

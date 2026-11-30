@@ -36,12 +36,12 @@ pub struct Framebuffer {
 }
 
 impl Framebuffer {
-    pub const FINE_GRID_SHIFT: u32 = 4;
-    pub const FINE_GRID_SCALE: i64 = 1 << Framebuffer::FINE_GRID_SHIFT;
+    pub(crate) const FINE_GRID_SHIFT: u32 = 4;
+    pub(crate) const FINE_GRID_SCALE: i64 = 1 << Framebuffer::FINE_GRID_SHIFT;
 
-    pub const TILE_SHIFT: u32 = 5;
-    pub const TILE_SIZE: usize = 1 << Framebuffer::TILE_SHIFT;
-    pub const TILE_MASK: usize = Framebuffer::TILE_SIZE - 1;
+    pub(crate) const TILE_SHIFT: u32 = 5;
+    pub(crate) const TILE_SIZE: usize = 1 << Framebuffer::TILE_SHIFT;
+    pub(crate) const TILE_MASK: usize = Framebuffer::TILE_SIZE - 1;
 
     pub fn width(&self) -> usize {
         self.width

@@ -53,16 +53,6 @@ impl Framebuffer {
         let top = min_y.clamp(0, y_limit);
         let bottom = max_y.clamp(0, y_limit);
 
-        if left == 0 && right == x_limit {
-            self.draw_range(
-                IVec2::new(left, top),
-                IVec2::new(right, bottom),
-                color,
-                alpha,
-            );
-            return;
-        }
-
         for y in top..=bottom {
             self.draw_range(IVec2::new(left, y), IVec2::new(right, y), color, alpha);
         }
